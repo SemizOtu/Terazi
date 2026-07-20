@@ -1,5 +1,9 @@
 name: GitHub Pages Yayını
 
+# Site, gh-pages dalından yayınlanır (GitHub, gh-pages dalını otomatik olarak
+# Pages kaynağı yapar). Bu iş akışı her push'ta güncel içeriği gh-pages'e iter;
+# GitHub ardından "pages build and deployment" ile siteyi yayınlar.
+
 on:
   push:
     branches:
@@ -9,34 +13,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  publish:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Kodu al
         uses: actions/checkout@v4
-
-      - name: Pages yapılandır
-        uses: actions/configure-pages@v5
         with:
-          enablement: true
+          fetch-depth: 0
 
-      - name: Site dosyalarını paketle
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: "."
-
-      - name: Yayınla
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: gh-pages dalına yayınla
+        run: git push origin HEAD:gh-pages --force
