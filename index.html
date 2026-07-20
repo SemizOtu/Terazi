@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="TeraziPro — Web Serial ile teraziden canlı veri okuma, tartım kaydı, tolerans kontrolü, parça sayımı ve Excel içe/dışa aktarma. Tarayıcıda çalışır, kurulum gerektirmez.">
+<title>TeraziPro — Terazi Veri Toplama ve Tartım Sistemi</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img src="icons/icon.svg" alt="" class="brand-icon">
+    <div>
+      <h1>TeraziPro</h1>
+      <span class="brand-sub">Tartım &amp; Veri Toplama Sistemi</span>
+    </div>
+  </div>
+  <div class="conn-area">
+    <span id="connChip" class="chip chip-off"><span class="dot"></span><span id="connChipText">Bağlı değil</span></span>
+    <button id="btnSim" class="btn btn-ghost" title="Terazi olmadan test etmek için simülasyon modunu başlatır">▶ Simülasyon</button>
+    <button id="btnConnect" class="btn btn-primary">🔌 Teraziye Bağlan</button>
+  </div>
+</header>
+
+<div id="serialWarn" class="banner banner-warn hidden">
+  ⚠ Bu tarayıcı <b>Web Serial API</b> desteklemiyor. Teraziden canlı veri okumak için masaüstünde
+  <b>Chrome</b>, <b>Edge</b> veya <b>Opera</b> kullanın. Simülasyon modu ve elle kayıt yine de çalışır.
+</div>
+
+<main class="layout">
+
+  <!-- ======================= CANLI GÖSTERGE ======================= -->
+  <section class="panel display-panel">
+    <div class="display-head">
+      <span id="stableChip" class="chip chip-dim"><span class="dot"></span><span id="stableText">—</span></span>
+      <span id="modeChip" class="chip chip-dim">Mod: Tartım</span>
+      <span id="lastDataChip" class="chip chip-dim" title="Son veri alınma zamanı">Veri yok</span>
+    </div>
+
+    <div class="weight-display">
+      <div id="weightValue" class="weight-value">0.000</div>
+      <div class="weight-side">
+        <div id="weightUnit" class="weight-unit">kg</div>
+        <div id="netChip" class="net-chip">BRÜT</div>
+      </div>
+    </div>
+
+    <div id="checkBanner" class="check-banner hidden">
+      <div id="checkBannerText">—</div>
+      <div class="check-scale">
+        <div class="check-track">
+          <div id="checkZoneLow" class="check-zone zone-low"></div>
+          <div id="checkZoneOk" class="check-zone zone-ok"></div>
+          <div id="checkZoneHigh" class="check-zone zone-high"></div>
+          <div id="checkNeedle" class="check-needle"></div>
+        </div>
+        <div class="check-labels"><span id="checkLblMin">—</span><span id="checkLblTarget">—</span><span id="checkLblMax">—</span></div>
+      </div>
+    </div>
+
+    <div id="countBanner" class="count-banner hidden">
+      <span id="countValue">0</span> <span class="count-unit">adet</span>
+      <span id="countDetail" class="count-detail"></span>
+    </div>
+
+    <div class="tare-row">
+      <span>Dara: <b id="tareValue">0.000</b> <span id="tareUnit">kg</span></span>
+      <span>Brüt: <b id="grossValue">0.000</b> <span id="grossUnit">kg</span></span>
+    </div>
+
+    <div class="display-actions">
+      <button id="btnTare" class="btn btn-lg btn-secondary" title="Yazılımsal dara al (T)">⬇ DARA</button>
+      <button id="btnClearTare" class="btn btn-lg btn-ghost" title="Darayı temizle">✕ DARA SİL</button>
+      <button id="btnZero" class="btn btn-lg btn-secondary" title="Teraziye sıfırlama komutu gönder (Z)">◎ SIFIRLA</button>
+      <button id="btnCapture" class="btn btn-lg btn-success" title="Mevcut ağırlığı kaydet (Boşluk)">✔ KAYDET</button>
+    </div>
+    <div class="display-hint">Kısayollar: <kbd>Boşluk</kbd> Kaydet · <kbd>T</kbd> Dara · <kbd>Z</kbd> Sıfırla</div>
+  </section>
+
+  <!-- ======================= SEKMELER ======================= -->
+  <section class="panel work-panel">
+    <nav class="tabs" id="tabsNav">
+      <button class="tab active" data-tab="tartim">⚖ Tartım</button>
+      <button class="tab" data-tab="kontrol">🎯 Kontrol</button>
+      <button class="tab" data-tab="sayim">🔢 Sayım</button>
+      <button class="tab" data-tab="urunler">📦 Ürünler</button>
+      <button class="tab" data-tab="kayitlar">🗂 Kayıtlar</button>
+      <button class="tab" data-tab="ayarlar">⚙ Ayarlar</button>
+    </nav>
+
+    <!-- ---------- TARTIM ---------- -->
+    <div class="tab-page active" id="page-tartim">
+      <div class="form-grid">
+        <label class="field">
+          <span>Ürün</span>
+          <select id="selProduct"><option value="">— Ürün seçilmedi —</option></select>
+        </label>
+        <label class="field">
+          <span>Lot / Parti No</span>
+          <input id="inpLot" type="text" placeholder="örn. LOT-2026-001">
+        </label>
+        <label class="field">
+          <span>Operatör</span>
+          <input id="inpOperator" type="text" placeholder="örn. Deniz">
+        </label>
+        <label class="field field-wide">
+          <span>Not</span>
+          <input id="inpNote" type="text" placeholder="isteğe bağlı açıklama">
+        </label>
+      </div>
+
+      <div class="option-row">
+        <label class="switch-label">
+          <input type="checkbox" id="chkAutoCapture">
+          <span class="switch"></span>
+          Otomatik kayıt <small>(ağırlık sabitlenince kendiliğinden kaydet)</small>
+        </label>
+        <div class="manual-entry">
+          <input id="inpManualWeight" type="number" step="any" placeholder="Elle değer gir">
+          <button id="btnManualCapture" class="btn btn-ghost">＋ Elle Kaydet</button>
+        </div>
+      </div>
+
+      <h3 class="subhead">Son tartımlar <button id="btnGotoRecords" class="btn btn-mini btn-ghost">tümünü gör →</button></h3>
+      <div class="table-wrap">
+        <table class="table" id="tblRecent">
+          <thead><tr><th>Saat</th><th>Ürün</th><th class="num">Net</th><th>Birim</th><th>Durum</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="mini-stats" id="sessionStats">Bu oturum: <b>0</b> tartım · Toplam <b>0</b></div>
+    </div>
+
+    <!-- ---------- KONTROL ---------- -->
+    <div class="tab-page" id="page-kontrol">
+      <p class="page-desc">Hedef ağırlık ve tolerans belirleyin; canlı gösterge ağırlığın <b>DÜŞÜK / UYGUN / YÜKSEK</b> olduğunu renk ve sesle bildirir. Ürün seçerseniz değerler üründen gelir.</p>
+      <div class="form-grid">
+        <label class="field"><span>Hedef ağırlık</span><input id="inpTarget" type="number" step="any" min="0" placeholder="örn. 1.000"></label>
+        <label class="field"><span>Tolerans − (alt)</span><input id="inpTolMinus" type="number" step="any" min="0" placeholder="örn. 0.010"></label>
+        <label class="field"><span>Tolerans + (üst)</span><input id="inpTolPlus" type="number" step="any" min="0" placeholder="örn. 0.010"></label>
+      </div>
+      <div class="option-row">
+        <label class="switch-label"><input type="checkbox" id="chkCheckBeep" checked><span class="switch"></span>Sonuç sesi <small>(uygun/uygunsuz bip)</small></label>
+        <label class="switch-label"><input type="checkbox" id="chkCheckAutoSave"><span class="switch"></span>Sabitlenince otomatik kaydet</label>
+      </div>
+      <div class="check-stats" id="checkStats">
+        <div class="stat-card ok"><b id="statOk">0</b><span>UYGUN</span></div>
+        <div class="stat-card low"><b id="statLow">0</b><span>DÜŞÜK</span></div>
+        <div class="stat-card high"><b id="statHigh">0</b><span>YÜKSEK</span></div>
+      </div>
+    </div>
+
+    <!-- ---------- SAYIM ---------- -->
+    <div class="tab-page" id="page-sayim">
+      <p class="page-desc">Birim (tek parça) ağırlığını girin veya referans tartımı yapın; sistem kefedeki <b>parça adedini</b> hesaplar.</p>
+      <div class="form-grid">
+        <label class="field"><span>Birim ağırlık</span><input id="inpPieceWeight" type="number" step="any" min="0" placeholder="örn. 0.0125"></label>
+        <label class="field"><span>Referans adet</span><input id="inpRefCount" type="number" min="1" value="10"></label>
+        <label class="field field-btn"><span>&nbsp;</span><button id="btnTakeRef" class="btn btn-secondary">📐 Referans Al (kefedeki adet ÷ ağırlık)</button></label>
+      </div>
+      <p class="hint">Referans almak için kefeye <b>Referans adet</b> kadar parça koyun, ağırlık sabitlenince <b>Referans Al</b>’a basın.</p>
+    </div>
+
+    <!-- ---------- ÜRÜNLER ---------- -->
+    <div class="tab-page" id="page-urunler">
+      <div class="toolbar">
+        <button id="btnImportProducts" class="btn btn-primary">📥 Excel'den Yükle</button>
+        <input type="file" id="fileProducts" accept=".xlsx,.xls,.xlsm,.csv,.tsv" hidden>
+        <button id="btnExportProducts" class="btn btn-ghost">📤 Excel'e Aktar</button>
+        <a class="btn btn-ghost" href="ornek-urunler.xlsx" download>🧾 Örnek Şablon İndir</a>
+        <span class="spacer"></span>
+        <button id="btnAddProduct" class="btn btn-secondary">＋ Yeni Ürün</button>
+        <button id="btnClearProducts" class="btn btn-danger-ghost">🗑 Tümünü Sil</button>
+      </div>
+      <p class="hint">Excel'de tanınan sütun başlıkları: <b>Kod, Ürün Adı, Hedef, Tol-, Tol+, Birim Ağırlık, Dara, Birim</b>
+      (İngilizce karşılıkları da tanınır; başlık yoksa sütun sırası A→H kabul edilir).</p>
+      <div class="table-wrap">
+        <table class="table" id="tblProducts">
+          <thead><tr><th>Kod</th><th>Ürün Adı</th><th class="num">Hedef</th><th class="num">Tol−</th><th class="num">Tol+</th><th class="num">Birim Ağr.</th><th class="num">Dara</th><th>Birim</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ---------- KAYITLAR ---------- -->
+    <div class="tab-page" id="page-kayitlar">
+      <div class="toolbar">
+        <label class="field-inline"><span>Başlangıç</span><input type="date" id="fltFrom"></label>
+        <label class="field-inline"><span>Bitiş</span><input type="date" id="fltTo"></label>
+        <label class="field-inline"><span>Ürün/Lot ara</span><input type="search" id="fltText" placeholder="filtrele…"></label>
+        <span class="spacer"></span>
+        <button id="btnExportXlsx" class="btn btn-primary">📤 Excel'e Aktar (.xlsx)</button>
+        <button id="btnExportCsv" class="btn btn-ghost">CSV</button>
+        <button id="btnClearRecords" class="btn btn-danger-ghost">🗑 Kayıtları Sil</button>
+      </div>
+
+      <div class="stats-row" id="statsRow">
+        <div class="stat-card"><b id="stCount">0</b><span>Kayıt</span></div>
+        <div class="stat-card"><b id="stSum">0</b><span>Toplam</span></div>
+        <div class="stat-card"><b id="stAvg">0</b><span>Ortalama</span></div>
+        <div class="stat-card"><b id="stMin">0</b><span>Min</span></div>
+        <div class="stat-card"><b id="stMax">0</b><span>Maks</span></div>
+        <div class="stat-card"><b id="stStd">0</b><span>Std. Sapma</span></div>
+      </div>
+
+      <canvas id="chart" class="chart" height="160"></canvas>
+
+      <div class="table-wrap tall">
+        <table class="table" id="tblRecords">
+          <thead><tr>
+            <th>Tarih</th><th>Saat</th><th>Ürün</th><th>Lot</th><th class="num">Brüt</th><th class="num">Dara</th><th class="num">Net</th><th>Birim</th><th>Durum</th><th>Mod</th><th>Operatör</th><th>Not</th><th></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ---------- AYARLAR ---------- -->
+    <div class="tab-page" id="page-ayarlar">
+
+      <h3 class="subhead">🔌 Seri Port (RS-232 / USB)</h3>
+      <div class="form-grid">
+        <label class="field"><span>Baud hızı</span>
+          <select id="setBaud">
+            <option>1200</option><option>2400</option><option>4800</option>
+            <option selected>9600</option><option>19200</option><option>38400</option>
+            <option>57600</option><option>115200</option>
+          </select></label>
+        <label class="field"><span>Veri biti</span>
+          <select id="setDataBits"><option selected>8</option><option>7</option></select></label>
+        <label class="field"><span>Eşlik (parity)</span>
+          <select id="setParity"><option value="none" selected>Yok (none)</option><option value="even">Çift (even)</option><option value="odd">Tek (odd)</option></select></label>
+        <label class="field"><span>Dur biti</span>
+          <select id="setStopBits"><option selected>1</option><option>2</option></select></label>
+        <label class="field"><span>Akış kontrolü</span>
+          <select id="setFlow"><option value="none" selected>Yok</option><option value="hardware">Donanım (RTS/CTS)</option></select></label>
+      </div>
+      <p class="hint">Terazinizin kılavuzundaki seri ayarlarıyla aynı olmalıdır. En yaygın: <b>9600, 8, Yok, 1</b>.</p>
+
+      <h3 class="subhead">📡 Protokol &amp; Veri Okuma</h3>
+      <div class="form-grid">
+        <label class="field"><span>Veri modu</span>
+          <select id="setReadMode">
+            <option value="continuous" selected>Sürekli yayın (terazi kendisi gönderir)</option>
+            <option value="poll">Sorgulama (komut gönder → cevap al)</option>
+          </select></label>
+        <label class="field"><span>Sorgu komutu</span>
+          <select id="setPollCmd">
+            <option value="P">P (Print — yaygın)</option>
+            <option value="SI">SI (Mettler SICS anlık)</option>
+            <option value="S">S (Mettler SICS sabit)</option>
+            <option value="Q">Q</option>
+            <option value="R">R</option>
+            <option value="W">W</option>
+            <option value="custom">Özel…</option>
+          </select></label>
+        <label class="field"><span>Özel komut</span><input id="setPollCustom" type="text" placeholder="örn. $KG"></label>
+        <label class="field"><span>Sorgu aralığı (ms)</span><input id="setPollInterval" type="number" min="100" step="100" value="500"></label>
+        <label class="field"><span>Komut sonu</span>
+          <select id="setCmdEol"><option value="\r\n" selected>CR+LF</option><option value="\r">CR</option><option value="\n">LF</option></select></label>
+        <label class="field"><span>Ondalık ayracı</span>
+          <select id="setDecimalSep"><option value="auto" selected>Otomatik (. veya ,)</option><option value=".">Nokta (.)</option><option value=",">Virgül (,)</option></select></label>
+        <label class="field field-wide"><span>Özel ayrıştırma (regex — ilk parantez grubu sayı; boş = otomatik)</span>
+          <input id="setCustomRegex" type="text" placeholder="örn. ^ST,GS,\s*([+-]?[\d.]+)"></label>
+      </div>
+      <p class="hint">Otomatik ayrıştırıcı; A&amp;D, CAS, Mettler (SICS), Dini Argeo, Baykon, Desis, Tem gibi markaların yaygın çıktı biçimlerindeki
+      sayıyı, birimi (kg/g/t/lb/oz) ve <b>ST/US</b> (sabit/sabit değil) bayraklarını kendiliğinden tanır. Tanımazsa “Ham Veri”ye bakıp özel regex yazabilirsiniz.</p>
+
+      <h3 class="subhead">⚖ Tartım Davranışı</h3>
+      <div class="form-grid">
+        <label class="field"><span>Sabitlik bandı (birim cinsinden)</span><input id="setStableBand" type="number" step="any" min="0" value="0.002"></label>
+        <label class="field"><span>Oto. kayıt min. ağırlık</span><input id="setMinWeight" type="number" step="any" min="0" value="0.05"></label>
+        <label class="field"><span>Sıfır bandı (yeniden kurulma)</span><input id="setZeroBand" type="number" step="any" min="0" value="0.02"></label>
+        <label class="field"><span>Gösterge ondalık</span>
+          <select id="setDecimals"><option value="auto" selected>Otomatik</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      </div>
+      <div class="option-row">
+        <label class="switch-label"><input type="checkbox" id="setBeep" checked><span class="switch"></span>Kayıt sesi</label>
+        <label class="switch-label"><input type="checkbox" id="setHwCmds"><span class="switch"></span>DARA/SIFIRLA düğmeleri cihaza da komut göndersin (T / Z)</label>
+      </div>
+
+      <h3 class="subhead">🖥 Ham Veri Konsolu</h3>
+      <div class="option-row">
+        <label class="switch-label"><input type="checkbox" id="setShowRaw"><span class="switch"></span>Ham veriyi göster</label>
+        <button id="btnSendCmd" class="btn btn-ghost btn-mini">Komut gönder:</button>
+        <input id="inpSendCmd" type="text" placeholder="örn. P" class="cmd-input">
+      </div>
+      <pre id="rawConsole" class="raw-console hidden"></pre>
+
+      <h3 class="subhead">💾 Veri Yönetimi</h3>
+      <div class="toolbar">
+        <button id="btnBackup" class="btn btn-ghost">⬇ Yedek Al (JSON)</button>
+        <button id="btnRestore" class="btn btn-ghost">⬆ Yedekten Geri Yükle</button>
+        <input type="file" id="fileRestore" accept=".json" hidden>
+        <button id="btnFactoryReset" class="btn btn-danger-ghost">↺ Fabrika Ayarlarına Dön</button>
+      </div>
+
+      <h3 class="subhead">ℹ Yardım</h3>
+      <div class="help-box">
+        <p><b>Bağlanma:</b> Teraziyi RS-232 (USB dönüştürücüyle) veya USB ile bilgisayara takın → <b>Teraziye Bağlan</b>'a tıklayın →
+        listeden portu seçin. Tarayıcı olarak masaüstü <b>Chrome / Edge</b> gerekir ve sayfa HTTPS'te çalışmalıdır (GitHub Pages uygundur).</p>
+        <p><b>Veri gelmiyorsa:</b> ① Baud/parity ayarlarını kılavuzla karşılaştırın ② Veri modunu “Sorgulama” yapıp P veya SI komutunu deneyin
+        ③ “Ham veriyi göster”i açın — bir şey akıyorsa ayrıştırma sorunudur, özel regex girin; hiçbir şey akmıyorsa kablo/ayar sorunudur.</p>
+        <p><b>Excel:</b> Ürün listenizi <b>Ürünler → Excel'den Yükle</b> ile alın; tartım kayıtlarını <b>Kayıtlar → Excel'e Aktar</b> ile indirin.
+        Tüm veriler tarayıcınızda saklanır, hiçbir sunucuya gönderilmez.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ürün düzenleme penceresi -->
+<dialog id="dlgProduct">
+  <form method="dialog" class="dlg-form" id="frmProduct">
+    <h3 id="dlgProductTitle">Yeni Ürün</h3>
+    <div class="form-grid">
+      <label class="field"><span>Kod *</span><input id="prodCode" type="text" required></label>
+      <label class="field"><span>Ürün Adı *</span><input id="prodName" type="text" required></label>
+      <label class="field"><span>Hedef</span><input id="prodTarget" type="number" step="any" min="0"></label>
+      <label class="field"><span>Tolerans −</span><input id="prodTolMinus" type="number" step="any" min="0"></label>
+      <label class="field"><span>Tolerans +</span><input id="prodTolPlus" type="number" step="any" min="0"></label>
+      <label class="field"><span>Birim Ağırlık (sayım)</span><input id="prodPiece" type="number" step="any" min="0"></label>
+      <label class="field"><span>Dara</span><input id="prodTare" type="number" step="any" min="0"></label>
+      <label class="field"><span>Birim</span>
+        <select id="prodUnit"><option value="">—</option><option>kg</option><option>g</option><option>t</option><option>lb</option></select></label>
+    </div>
+    <div class="dlg-actions">
+      <button value="cancel" class="btn btn-ghost" formnovalidate>Vazgeç</button>
+      <button value="ok" class="btn btn-primary" id="btnProductSave">Kaydet</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toasts" class="toasts"></div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

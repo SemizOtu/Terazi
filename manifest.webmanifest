@@ -1,0 +1,14 @@
+{
+  "name": "TeraziPro — Tartım ve Veri Toplama Sistemi",
+  "short_name": "TeraziPro",
+  "description": "Teraziden Web Serial ile canlı veri okuma, tartım kaydı, tolerans kontrolü, parça sayımı ve Excel içe/dışa aktarma.",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
